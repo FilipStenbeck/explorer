@@ -122,8 +122,17 @@ export function spawnMonsters(dungeon, depth, random = Math.random) {
   })
 }
 
-export function advanceMonsters(tiles, monsters, player, stepNumber) {
-  const occupied = new Set(monsters.map(({ position }) => positionKey(position)))
+export function advanceMonsters(
+  tiles,
+  monsters,
+  player,
+  stepNumber,
+  staticBlockers = [],
+) {
+  const occupied = new Set([
+    ...monsters.map(({ position }) => positionKey(position)),
+    ...staticBlockers.map(positionKey),
+  ])
 
   return monsters.map((monster) => {
     if (monster.isDead || stepNumber >= monster.speed) return monster

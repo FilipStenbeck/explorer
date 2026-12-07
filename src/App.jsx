@@ -10,6 +10,7 @@ import { generateDungeon, GRID_WIDTH, TILE } from './dungeon.js'
 import { advanceMonsters, spawnMonsters } from './monsters.js'
 import { findPath, getPathArrow } from './pathfinding.js'
 import { experienceForLevel, getLevelForExperience } from './progression.js'
+import { spawnTreasureChests } from './treasure.js'
 
 const STEP_DELAY = 150
 const MONSTER_STEP_DELAY = 110
@@ -113,6 +114,10 @@ function StatsBlock({ entity, side }) {
                   {entity.experience} / {entity.nextLevelExperience}
                 </strong>
               </div>
+              <div className="stats-field stats-field--number stats-field--gold">
+                <span>Gold</span>
+                <strong>{entity.gold}</strong>
+              </div>
             </>
           )}
         </>
@@ -131,6 +136,7 @@ function App() {
   const [character, setCharacter] = useState(null)
   const [heroHealth, setHeroHealth] = useState(0)
   const [heroExperience, setHeroExperience] = useState(0)
+  const [heroGold, setHeroGold] = useState(0)
   const [gameOver, setGameOver] = useState(false)
   const [depth, setDepth] = useState(1)
   const [turn, setTurn] = useState(1)
@@ -143,6 +149,7 @@ function App() {
   const [plannedPath, setPlannedPath] = useState([])
   const [isMoving, setIsMoving] = useState(false)
   const [monsters, setMonsters] = useState([])
+  const [treasureChests, setTreasureChests] = useState([])
   const [isEnemyMoving, setIsEnemyMoving] = useState(false)
   const [isEnemyAttacking, setIsEnemyAttacking] = useState(false)
   const [isAttacking, setIsAttacking] = useState(false)
@@ -165,10 +172,16 @@ function App() {
     setAttackResult(null)
   }, [])
 
-  const showAttackResult = useCallback((hit, message) => {
+  const showAttackResult = useCallback((hit, message, options = {}) => {
     window.clearTimeout(attackResultTimer.current)
     attackResultId.current += 1
-    setAttackResult({ id: attackResultId.current, hit, message })
+    setAttackResult({
+      id: attackResultId.current,
+      hit,
+      message,
+      title: options.title ?? (hit ? 'Hit!' : 'Miss!'),
+      variant: options.variant ?? (hit ? 'hit' : 'miss'),
+    })
     attackResultTimer.current = window.setTimeout(() => {
       setAttackResult(null)
       attackResultTimer.current = null
@@ -179,6 +192,7 @@ function App() {
 
   const enterDungeon = useCallback((nextDepth = 1, moveRange = 0) => {
     const nextDungeon = generateDungeon()
+    const nextMonsters = spawnMonsters(nextDungeon, nextDepth)
     setDungeon(nextDungeon)
     setPlayer(nextDungeon.start)
     setStepFrame(0)
@@ -187,7 +201,14 @@ function App() {
     setSelectedTarget(null)
     setPlannedPath([])
     setIsMoving(false)
-    setMonsters(spawnMonsters(nextDungeon, nextDepth))
+    setMonsters(nextMonsters)
+    setTreasureChests(
+      spawnTreasureChests(
+        nextDungeon,
+        nextDepth,
+        nextMonsters.map(({ position }) => position),
+      ),
+    )
     setIsEnemyMoving(false)
     setIsEnemyAttacking(false)
     setIsAttacking(false)
@@ -211,6 +232,7 @@ function App() {
     setCharacter(nextCharacter)
     setHeroHealth(nextCharacter.health)
     setHeroExperience(0)
+    setHeroGold(0)
     enterDungeon(1, nextCharacter.moveRange)
   }
 
@@ -242,6 +264,7 @@ function App() {
         nextMonsters,
         player,
         step,
+        treasureChests.map(({ position }) => position),
       )
       const didMove = advancedMonsters.some(
         (monster, index) =>
@@ -344,6 +367,7 @@ function App() {
     player,
     selectedTarget,
     showAttackResult,
+    treasureChests,
   ])
 
   useEffect(() => {
@@ -395,6 +419,25 @@ function App() {
       setPlannedPath(plannedPath.slice(index + 1))
       lastPosition = step
 
+      const foundTreasure = treasureChests.find(({ position }) =>
+        isSamePosition(position, step),
+      )
+
+      if (foundTreasure) {
+        setTreasureChests((currentChests) =>
+          currentChests.filter(
+            ({ instanceId }) => instanceId !== foundTreasure.instanceId,
+          ),
+        )
+        setHeroGold((currentGold) => currentGold + foundTreasure.gold)
+        setCombatMessage(null)
+        showAttackResult(
+          true,
+          `${character.name} opens the chest and finds ${foundTreasure.gold} gold!`,
+          { title: 'Treasure!', variant: 'treasure' },
+        )
+      }
+
       if (dungeon.tiles[step.y][step.x] === TILE.EXIT) {
         enterDungeon(depth + 1, character.moveRange)
         return
@@ -421,6 +464,8 @@ function App() {
     plannedPath,
     player,
     selectedTarget,
+    showAttackResult,
+    treasureChests,
   ])
 
   const performAttack = useCallback(async (monster) => {
@@ -632,6 +677,17 @@ function App() {
     [monsters],
   )
 
+  const treasureByPosition = useMemo(
+    () =>
+      new Map(
+        treasureChests.map((treasure) => [
+          `${treasure.position.x},${treasure.position.y}`,
+          treasure,
+        ]),
+      ),
+    [treasureChests],
+  )
+
   const selectedMonster = useMemo(
     () =>
       monsters.find((monster) => monster.instanceId === selectedMonsterId) ?? null,
@@ -648,6 +704,7 @@ function App() {
         ...character,
         currentHealth: heroHealth,
         experience: heroExperience,
+        gold: heroGold,
         level: heroLevel,
         nextLevelExperience: experienceForLevel(heroLevel + 1),
         isDead: gameOver,
@@ -729,7 +786,7 @@ function App() {
           <div
             className={`dungeon-grid${isMoving || isEnemyMoving || isEnemyAttacking || isAttacking ? ' dungeon-grid--moving' : ''}`}
             style={{ '--grid-width': GRID_WIDTH }}
-            aria-label={`A dungeon with ${dungeon.rooms.length} connected rooms, ${dungeon.exits.length} exits, and ${aliveMonsterCount} living monsters. The player is at column ${player.x + 1}, row ${player.y + 1}.`}
+            aria-label={`A dungeon with ${dungeon.rooms.length} connected rooms, ${dungeon.exits.length} exits, ${treasureChests.length} treasure chests, and ${aliveMonsterCount} living monsters. The player is at column ${player.x + 1}, row ${player.y + 1}.`}
           >
           {dungeon.tiles.flatMap((row, y) =>
             row.map((tile, x) => {
@@ -751,6 +808,7 @@ function App() {
                     }))
                 : []
               const monster = monstersByPosition.get(`${x},${y}`)
+              const treasure = treasureByPosition.get(`${x},${y}`)
               const monsterDistance = monster
                 ? getGridDistance(player, monster.position)
                 : null
@@ -768,7 +826,7 @@ function App() {
 
               return (
                 <button
-                  className={`tile tile--${tile}${isWall ? ` tile--wall-variant-${wallVariant}${wallEdges.length ? ' tile--wall-boundary' : ''}` : ''}${hasPlayer ? ' tile--player' : ''}${monster ? ` tile--monster${monster.isDead ? ' tile--monster-dead' : ` tile--monster-${canAttackMonster ? 'in-range' : monsterInRange ? 'attack-spent' : 'out-of-range'}`}` : ''}${isSelectedMonster ? ' tile--monster-selected' : ''}${isAttackTarget ? ' tile--attack-target' : ''}${isMonsterAttacking ? ' tile--monster-attacking' : ''}${isHeroHit && hasPlayer ? ' tile--hero-hit' : ''}${isSelected ? ' tile--selected' : ''}`}
+                  className={`tile tile--${tile}${isWall ? ` tile--wall-variant-${wallVariant}${wallEdges.length ? ' tile--wall-boundary' : ''}` : ''}${treasure ? ' tile--treasure' : ''}${hasPlayer ? ' tile--player' : ''}${monster ? ` tile--monster${monster.isDead ? ' tile--monster-dead' : ` tile--monster-${canAttackMonster ? 'in-range' : monsterInRange ? 'attack-spent' : 'out-of-range'}`}` : ''}${isSelectedMonster ? ' tile--monster-selected' : ''}${isAttackTarget ? ' tile--attack-target' : ''}${isMonsterAttacking ? ' tile--monster-attacking' : ''}${isHeroHit && hasPlayer ? ' tile--hero-hit' : ''}${isSelected ? ' tile--selected' : ''}`}
                   key={`${x}-${y}`}
                   type="button"
                   disabled={isWall || gameOver || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
@@ -778,7 +836,7 @@ function App() {
                       ? undefined
                       : monster
                         ? `${monster.name}, speed ${monster.speed}, range ${monster.range}, health ${monster.currentHealth} of ${monster.health}, ${monster.isDead ? 'defeated' : `${Math.round(monster.hitChance * 100)} percent chance to hit, damage ${monster.damageRange[0]} to ${monster.damageRange[1]}, ${isSelectedMonster ? 'selected, click again to attack, ' : 'click to inspect, '}${!monsterWithinRange ? `out of attack range at ${monsterDistance} spaces` : !monsterHasLineOfSight ? 'within range but blocked by a wall' : attacksRemaining > 0 ? 'in attack range' : 'in range but attack already used this turn'}`}, at column ${x + 1}, row ${y + 1}`
-                        : `${tile === TILE.EXIT ? 'Exit' : 'Floor'} at column ${x + 1}, row ${y + 1}${isSelected ? ', selected destination' : ''}`
+                        : `${tile === TILE.EXIT ? 'Exit' : 'Floor'}${treasure ? ', treasure chest' : ''} at column ${x + 1}, row ${y + 1}${isSelected ? ', selected destination' : ''}`
                   }
                   aria-hidden={isWall ? 'true' : undefined}
                 >
@@ -796,6 +854,9 @@ function App() {
                     >
                       {pathStep.arrow}
                     </span>
+                  )}
+                  {treasure && !hasPlayer && !monster && (
+                    <span className="treasure-chest" aria-hidden="true" />
                   )}
                   {hasPlayer && (gameOver ? (
                     <Tombstone />
@@ -839,12 +900,12 @@ function App() {
           </div>
           {attackResult && (
             <div
-              className={`combat-result combat-result--${attackResult.hit ? 'hit' : 'miss'}`}
+              className={`combat-result combat-result--${attackResult.variant}`}
               key={attackResult.id}
               role="status"
               aria-live="assertive"
             >
-              <strong>{attackResult.hit ? 'Hit!' : 'Miss!'}</strong>
+              <strong>{attackResult.title}</strong>
               <span>{attackResult.message}</span>
             </div>
           )}

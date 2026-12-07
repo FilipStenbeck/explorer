@@ -411,6 +411,11 @@ h1 {
   color: #f2d778;
 }
 
+.stats-field--gold strong {
+  color: #ffd35c;
+  text-shadow: 1px 1px 0 #6c4614;
+}
+
 .stats-empty-copy {
   display: grid;
   min-height: 13rem;
@@ -669,6 +674,53 @@ h1 {
 .exit-stairs span:nth-child(3) { width: 78%; background: #585135; }
 .exit-stairs span:nth-child(4) { width: 96%; background: #686041; }
 
+.treasure-chest {
+  position: absolute;
+  z-index: 2;
+  bottom: 12%;
+  width: 88%;
+  height: 52%;
+  border: clamp(1px, 0.13vw, 2px) solid #25150d;
+  background:
+    linear-gradient(90deg, transparent 0 42%, #d7ad45 43% 58%, transparent 59%),
+    linear-gradient(#8f4e23 0 48%, #633017 49% 100%);
+  box-shadow:
+    inset 0 2px 0 #c77932,
+    inset 0 -2px 0 #34180f,
+    0 2px 3px rgb(0 0 0 / 70%);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.treasure-chest::before {
+  position: absolute;
+  right: -8%;
+  bottom: 76%;
+  left: -8%;
+  height: 62%;
+  border: inherit;
+  border-radius: 45% 45% 0 0;
+  background:
+    linear-gradient(90deg, transparent 0 43%, #e1ba51 44% 57%, transparent 58%),
+    linear-gradient(#a75d29 0 47%, #6e361a 48% 100%);
+  box-shadow: inset 0 2px 0 #d1853b;
+  content: '';
+}
+
+.treasure-chest::after {
+  position: absolute;
+  z-index: 1;
+  top: 28%;
+  left: 50%;
+  width: 22%;
+  aspect-ratio: 1;
+  translate: -50% 0;
+  border: 1px solid #6f4a16;
+  background: #f2cf61;
+  box-shadow: 0 0 0.2rem rgb(255 211 83 / 65%);
+  content: '';
+}
+
 .player-sprite {
   position: absolute;
   z-index: 3;
@@ -908,6 +960,21 @@ h1 {
 
 .combat-result--miss strong {
   color: #aaa797;
+}
+
+.combat-result--treasure {
+  border-color: #d7ad45;
+  background:
+    radial-gradient(circle at 50% 0, rgb(255 211 83 / 14%), transparent 68%),
+    rgb(18 16 10 / 96%);
+  box-shadow:
+    0 0 1.2rem rgb(220 162 44 / 24%),
+    0 0.8rem 2rem rgb(0 0 0 / 68%);
+}
+
+.combat-result--treasure strong {
+  color: #ffd35c;
+  text-shadow: 1px 2px 0 #6c4614;
 }
 
 .game-over p {
