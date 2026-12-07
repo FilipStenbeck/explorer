@@ -99,7 +99,37 @@ const addExits = (tiles, rooms, start) => {
   return exits
 }
 
-export function generateDungeon() {
+export function configureExitDestinations(
+  exits,
+  currentDepth,
+  random = Math.random,
+) {
+  const normalizedDepth = Math.max(1, Math.floor(Number(currentDepth) || 1))
+  const normalTargetDepth = normalizedDepth + 1
+
+  if (exits.length <= 1) {
+    return exits.map((exit) => ({
+      ...exit,
+      targetDepth: normalTargetDepth,
+      isShortcut: false,
+    }))
+  }
+
+  const shortcutRoll = Math.min(Math.max(random(), 0), 1 - Number.EPSILON)
+  const extraDepthRoll = Math.min(Math.max(random(), 0), 1 - Number.EPSILON)
+  const shortcutIndex = Math.floor(shortcutRoll * exits.length)
+  const extraDepths = 1 + Math.floor(extraDepthRoll * 3)
+
+  return exits.map((exit, index) => ({
+    ...exit,
+    targetDepth: index === shortcutIndex
+      ? normalTargetDepth + extraDepths
+      : normalTargetDepth,
+    isShortcut: index === shortcutIndex,
+  }))
+}
+
+export function generateDungeon(depth = 1) {
   const tiles = Array.from({ length: GRID_HEIGHT }, () =>
     Array(GRID_WIDTH).fill(TILE.WALL),
   )
@@ -123,7 +153,7 @@ export function generateDungeon() {
   }
 
   const start = roomCenter(rooms[0])
-  const exits = addExits(tiles, rooms, start)
+  const exits = configureExitDestinations(addExits(tiles, rooms, start), depth)
 
   return { tiles, rooms, start, exits }
 }

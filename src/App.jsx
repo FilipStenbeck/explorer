@@ -213,7 +213,7 @@ function App() {
   useEffect(() => () => window.clearTimeout(attackResultTimer.current), [])
 
   const enterDungeon = useCallback((nextDepth = 1, moveRange = 0) => {
-    const nextDungeon = generateDungeon()
+    const nextDungeon = generateDungeon(nextDepth)
     const nextMonsters = spawnMonsters(nextDungeon, nextDepth)
     setDungeon(nextDungeon)
     setPlayer(nextDungeon.start)
@@ -403,8 +403,7 @@ function App() {
     const handleKeyDown = (event) => {
       if (
         event.key !== 'Enter' ||
-        (event.target instanceof HTMLButtonElement &&
-          event.target.classList.contains('turn-button'))
+        event.target instanceof HTMLButtonElement
       ) {
         return
       }
@@ -416,6 +415,28 @@ function App() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [beginNewTurn, isPlaying])
+
+  const giveUp = () => {
+    if (
+      !character ||
+      gameOver ||
+      isLevelUpMessageOpen ||
+      isMoving ||
+      isEnemyMoving ||
+      isEnemyAttacking ||
+      isAttacking
+    ) return
+
+    clearAttackResult()
+    setHeroHealth(0)
+    setGameOver(true)
+    setMovesRemaining(0)
+    setAttacksRemaining(0)
+    setSelectedTarget(null)
+    setPlannedPath([])
+    setSelectedMonsterId(null)
+    setCombatMessage(`${character.name} gave up.`)
+  }
 
   const walkPlannedPath = useCallback(async () => {
     if (
@@ -467,7 +488,10 @@ function App() {
       }
 
       if (dungeon.tiles[step.y][step.x] === TILE.EXIT) {
-        enterDungeon(depth + 1, heroCharacter.moveRange)
+        const chosenExit = dungeon.exits.find(({ x, y }) =>
+          x === step.x && y === step.y,
+        )
+        enterDungeon(chosenExit?.targetDepth ?? depth + 1, heroCharacter.moveRange)
         return
       }
     }
@@ -481,6 +505,7 @@ function App() {
   }, [
     character,
     depth,
+    dungeon.exits,
     dungeon.tiles,
     enterDungeon,
     gameOver,
@@ -737,6 +762,17 @@ function App() {
     [treasureChests],
   )
 
+  const exitsByPosition = useMemo(
+    () =>
+      new Map(
+        dungeon.exits.map((exit) => [
+          `${exit.x},${exit.y}`,
+          exit,
+        ]),
+      ),
+    [dungeon.exits],
+  )
+
   const selectedMonster = useMemo(
     () =>
       monsters.find((monster) => monster.instanceId === selectedMonsterId) ?? null,
@@ -910,6 +946,7 @@ function App() {
                 : []
               const monster = monstersByPosition.get(`${x},${y}`)
               const treasure = treasureByPosition.get(`${x},${y}`)
+              const exit = exitsByPosition.get(`${x},${y}`)
               const monsterDistance = monster
                 ? getGridDistance(player, monster.position)
                 : null
@@ -927,7 +964,7 @@ function App() {
 
               return (
                 <button
-                  className={`tile tile--${tile}${isWall ? ` tile--wall-variant-${wallVariant}${wallEdges.length ? ' tile--wall-boundary' : ''}` : ''}${treasure ? ' tile--treasure' : ''}${hasPlayer ? ' tile--player' : ''}${monster ? ` tile--monster${monster.isDead ? ' tile--monster-dead' : ` tile--monster-${canAttackMonster ? 'in-range' : monsterInRange ? 'attack-spent' : 'out-of-range'}`}` : ''}${isSelectedMonster ? ' tile--monster-selected' : ''}${isAttackTarget ? ' tile--attack-target' : ''}${isMonsterAttacking ? ' tile--monster-attacking' : ''}${isHeroHit && hasPlayer ? ' tile--hero-hit' : ''}${isSelected ? ' tile--selected' : ''}`}
+                  className={`tile tile--${tile}${exit?.isShortcut ? ' tile--exit-shortcut' : ''}${isWall ? ` tile--wall-variant-${wallVariant}${wallEdges.length ? ' tile--wall-boundary' : ''}` : ''}${treasure ? ' tile--treasure' : ''}${hasPlayer ? ' tile--player' : ''}${monster ? ` tile--monster${monster.isDead ? ' tile--monster-dead' : ` tile--monster-${canAttackMonster ? 'in-range' : monsterInRange ? 'attack-spent' : 'out-of-range'}`}` : ''}${isSelectedMonster ? ' tile--monster-selected' : ''}${isAttackTarget ? ' tile--attack-target' : ''}${isMonsterAttacking ? ' tile--monster-attacking' : ''}${isHeroHit && hasPlayer ? ' tile--hero-hit' : ''}${isSelected ? ' tile--selected' : ''}`}
                   key={`${x}-${y}`}
                   type="button"
                   disabled={isWall || gameOver || isLevelUpMessageOpen || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
@@ -937,7 +974,7 @@ function App() {
                       ? undefined
                       : monster
                         ? `${monster.name}, speed ${monster.speed}, range ${monster.range}, health ${monster.currentHealth} of ${monster.health}, ${monster.isDead ? 'defeated' : `${Math.round(monster.hitChance * 100)} percent chance to hit, damage ${monster.damageRange[0]} to ${monster.damageRange[1]}, ${isSelectedMonster ? 'selected, click again to attack, ' : 'click to inspect, '}${!monsterWithinRange ? `out of attack range at ${monsterDistance} spaces` : !monsterHasLineOfSight ? 'within range but blocked by a wall' : attacksRemaining > 0 ? 'in attack range' : 'in range but attack already used this turn'}`}, at column ${x + 1}, row ${y + 1}`
-                        : `${tile === TILE.EXIT ? 'Exit' : 'Floor'}${treasure ? ', treasure chest' : ''} at column ${x + 1}, row ${y + 1}${isSelected ? ', selected destination' : ''}`
+                        : `${tile === TILE.EXIT ? `${exit?.isShortcut ? 'Shortcut stairs' : 'Stairs'} to depth ${exit?.targetDepth ?? depth + 1}` : 'Floor'}${treasure ? ', treasure chest' : ''} at column ${x + 1}, row ${y + 1}${isSelected ? ', selected destination' : ''}`
                   }
                   aria-hidden={isWall ? 'true' : undefined}
                 >
@@ -987,11 +1024,19 @@ function App() {
                     <span className="attack-impact" aria-hidden="true">×</span>
                   )}
                   {!hasPlayer && !monster && tile === TILE.EXIT && !pathStep && (
-                    <span className="exit-stairs" aria-hidden="true">
+                    <span
+                      className={`exit-stairs${exit?.isShortcut ? ' exit-stairs--shortcut' : ''}`}
+                      aria-hidden="true"
+                    >
                       <span />
                       <span />
                       <span />
                       <span />
+                    </span>
+                  )}
+                  {!hasPlayer && !monster && exit?.isShortcut && (
+                    <span className="exit-depth-label" aria-hidden="true">
+                      Depth {exit.targetDepth}
                     </span>
                   )}
                 </button>
@@ -1062,14 +1107,25 @@ function App() {
                 : combatMessage ?? 'Click a floor to move, or an in-range monster to attack.'}
           </p>
         </div>
-        <button
-          className="secondary-button turn-button"
-          type="button"
-          onClick={beginNewTurn}
-          disabled={gameOver || isLevelUpMessageOpen || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
-        >
-          New turn <kbd>Enter</kbd>
-        </button>
+        <div className="turn-actions">
+          <button
+            className="secondary-button give-up-button"
+            type="button"
+            onClick={giveUp}
+            disabled={gameOver || isLevelUpMessageOpen || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
+            aria-label="Give up and end this run"
+          >
+            Give up
+          </button>
+          <button
+            className="secondary-button turn-button"
+            type="button"
+            onClick={beginNewTurn}
+            disabled={gameOver || isLevelUpMessageOpen || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
+          >
+            New turn <kbd>Enter</kbd>
+          </button>
+        </div>
       </footer>
     </main>
   )
