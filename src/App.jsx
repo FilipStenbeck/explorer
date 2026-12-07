@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CHARACTERS } from './characters.js'
+import { HighScoreScreen } from './HighScoreScreen.jsx'
 import {
   getGridDistance,
   hasLineOfSight,
@@ -10,6 +11,7 @@ import { generateDungeon, GRID_WIDTH, TILE } from './dungeon.js'
 import { advanceMonsters, spawnMonsters } from './monsters.js'
 import { findPath, getPathArrow } from './pathfinding.js'
 import { experienceForLevel, getLevelForExperience } from './progression.js'
+import { addHighScore, loadHighScores } from './highScores.js'
 import { spawnTreasureChests } from './treasure.js'
 
 const STEP_DELAY = 150
@@ -137,6 +139,8 @@ function App() {
   const [heroHealth, setHeroHealth] = useState(0)
   const [heroExperience, setHeroExperience] = useState(0)
   const [heroGold, setHeroGold] = useState(0)
+  const [highScoreView, setHighScoreView] = useState(null)
+  const [highScores, setHighScores] = useState(loadHighScores)
   const [gameOver, setGameOver] = useState(false)
   const [depth, setDepth] = useState(1)
   const [turn, setTurn] = useState(1)
@@ -229,6 +233,7 @@ function App() {
   }, [clearAttackResult])
 
   const chooseCharacter = (nextCharacter) => {
+    setHighScoreView(null)
     setCharacter(nextCharacter)
     setHeroHealth(nextCharacter.health)
     setHeroExperience(0)
@@ -713,9 +718,54 @@ function App() {
 
   const returnToCharacterSelect = () => {
     clearAttackResult()
+    setHighScoreView(null)
     setIsPlaying(false)
     setCharacter(null)
     setCombatMessage(null)
+  }
+
+  const openHighScores = () => {
+    setHighScores(loadHighScores())
+    setHighScoreView('table')
+  }
+
+  const submitHighScore = (initials) => {
+    const nextScores = addHighScore({
+      name: initials,
+      gold: heroGold,
+      level: heroLevel,
+      depth,
+      className: character.name,
+    })
+
+    setHighScores(nextScores)
+    setHighScoreView('table')
+    setIsPlaying(false)
+  }
+
+  const closeHighScores = () => {
+    clearAttackResult()
+    setHighScoreView(null)
+    setIsPlaying(false)
+    setCharacter(null)
+    setCombatMessage(null)
+  }
+
+  if (highScoreView) {
+    return (
+      <HighScoreScreen
+        mode={highScoreView}
+        scores={highScores}
+        run={{
+          gold: heroGold,
+          level: heroLevel,
+          depth,
+          className: character?.name ?? 'Unknown',
+        }}
+        onSubmit={submitHighScore}
+        onBack={closeHighScores}
+      />
+    )
   }
 
   if (!isPlaying) {
@@ -750,6 +800,15 @@ function App() {
                 </span>
               </button>
             ))}
+          </div>
+          <div className="title-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={openHighScores}
+            >
+              High Scores
+            </button>
           </div>
         </section>
       </main>
@@ -913,9 +972,18 @@ function App() {
             <section className="game-over" role="alert" aria-labelledby="game-over-title">
               <p>The dungeon claims another explorer</p>
               <h2 id="game-over-title">Game Over</h2>
-              <button type="button" onClick={returnToCharacterSelect}>
-                Choose another hero
-              </button>
+              <div className="game-over__actions">
+                <button type="button" onClick={() => setHighScoreView('entry')}>
+                  Record score
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={returnToCharacterSelect}
+                >
+                  Skip
+                </button>
+              </div>
             </section>
           )}
         </section>

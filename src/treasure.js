@@ -1,6 +1,6 @@
 import { TILE } from './dungeon.js'
 
-export const GOLD_VALUES = [1, 3, 5, 8, 13, 21]
+export const GOLD_VALUES = [1, 3, 5, 8, 13]
 
 const positionKey = ({ x, y }) => `${x},${y}`
 
