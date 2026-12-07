@@ -983,6 +983,43 @@ h1 {
   text-shadow: 1px 2px 0 #6c4614;
 }
 
+.combat-result--level-up {
+  border-color: #57d8c6;
+  background:
+    radial-gradient(circle at 50% 0, rgb(87 216 198 / 17%), transparent 72%),
+    rgb(10 20 18 / 97%);
+  box-shadow:
+    0 0 1.5rem rgb(87 216 198 / 24%),
+    0 0.8rem 2rem rgb(0 0 0 / 68%);
+}
+
+.combat-result--level-up strong {
+  color: #74ead9;
+  text-shadow: 1px 2px 0 #184d47;
+}
+
+.combat-result--dismissible {
+  pointer-events: auto;
+  cursor: pointer;
+  animation: combat-result-arrive 240ms ease-out both;
+}
+
+.combat-result--dismissible:hover,
+.combat-result--dismissible:focus-visible {
+  border-color: #b6fff4;
+  outline: 2px solid rgb(116 234 217 / 45%);
+  outline-offset: 0.2rem;
+}
+
+.combat-result small {
+  margin-top: 0.55rem;
+  color: #74ead9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .game-over p {
   margin: 0 0 0.5rem;
   color: #a79271;
@@ -1370,6 +1407,11 @@ kbd {
   0% { translate: -50% -35%; opacity: 0; scale: 0.9; }
   12%, 72% { translate: -50% 0; opacity: 1; scale: 1; }
   100% { translate: -50% -15%; opacity: 0; scale: 0.98; }
+}
+
+@keyframes combat-result-arrive {
+  from { translate: -50% -35%; opacity: 0; scale: 0.9; }
+  to { translate: -50% 0; opacity: 1; scale: 1; }
 }
 
 @keyframes initial-blink {

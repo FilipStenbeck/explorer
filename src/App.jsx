@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CHARACTERS } from './characters.js'
+import {
+  CHARACTERS,
+  getCharacterStats,
+  getLevelUpBonuses,
+} from './characters.js'
 import { HighScoreScreen } from './HighScoreScreen.jsx'
 import {
   getGridDistance,
@@ -169,6 +173,12 @@ function App() {
   const attackLock = useRef(false)
   const attackResultTimer = useRef(null)
   const attackResultId = useRef(0)
+  const heroLevel = getLevelForExperience(heroExperience)
+  const heroCharacter = useMemo(
+    () => getCharacterStats(character, heroLevel),
+    [character, heroLevel],
+  )
+  const isLevelUpMessageOpen = Boolean(attackResult?.dismissible)
 
   const clearAttackResult = useCallback(() => {
     window.clearTimeout(attackResultTimer.current)
@@ -179,13 +189,21 @@ function App() {
   const showAttackResult = useCallback((hit, message, options = {}) => {
     window.clearTimeout(attackResultTimer.current)
     attackResultId.current += 1
+    const dismissible = Boolean(options.dismissible)
     setAttackResult({
       id: attackResultId.current,
       hit,
       message,
       title: options.title ?? (hit ? 'Hit!' : 'Miss!'),
       variant: options.variant ?? (hit ? 'hit' : 'miss'),
+      dismissible,
     })
+
+    if (dismissible) {
+      attackResultTimer.current = null
+      return
+    }
+
     attackResultTimer.current = window.setTimeout(() => {
       setAttackResult(null)
       attackResultTimer.current = null
@@ -244,6 +262,8 @@ function App() {
   const beginNewTurn = useCallback(async () => {
     if (
       !character ||
+      !heroCharacter ||
+      isLevelUpMessageOpen ||
       gameOver ||
       isMoving ||
       isEnemyMoving ||
@@ -345,7 +365,7 @@ function App() {
     )
 
     setTurn((currentTurn) => currentTurn + 1)
-    setMovesRemaining(character.moveRange)
+    setMovesRemaining(heroCharacter.moveRange)
     setAttacksRemaining(1)
 
     if (selectedTarget && !targetIsOccupied) {
@@ -363,7 +383,9 @@ function App() {
     clearAttackResult,
     dungeon.tiles,
     gameOver,
+    heroCharacter,
     heroHealth,
+    isLevelUpMessageOpen,
     isEnemyAttacking,
     isEnemyMoving,
     isAttacking,
@@ -398,6 +420,7 @@ function App() {
   const walkPlannedPath = useCallback(async () => {
     if (
       gameOver ||
+      isLevelUpMessageOpen ||
       isMoving ||
       isEnemyMoving ||
       isEnemyAttacking ||
@@ -444,7 +467,7 @@ function App() {
       }
 
       if (dungeon.tiles[step.y][step.x] === TILE.EXIT) {
-        enterDungeon(depth + 1, character.moveRange)
+        enterDungeon(depth + 1, heroCharacter.moveRange)
         return
       }
     }
@@ -461,6 +484,8 @@ function App() {
     dungeon.tiles,
     enterDungeon,
     gameOver,
+    heroCharacter,
+    isLevelUpMessageOpen,
     isEnemyAttacking,
     isEnemyMoving,
     isAttacking,
@@ -476,6 +501,8 @@ function App() {
   const performAttack = useCallback(async (monster) => {
     if (
       !character ||
+      !heroCharacter ||
+      isLevelUpMessageOpen ||
       gameOver ||
       isMoving ||
       isEnemyMoving ||
@@ -496,9 +523,9 @@ function App() {
       return
     }
 
-    if (!isTargetInRange(player, monster.position, character.attackRange)) {
+    if (!isTargetInRange(player, monster.position, heroCharacter.attackRange)) {
       setCombatMessage(
-        `${monster.name} is out of range: ${distance} spaces away, ${character.attackRange} allowed.`,
+        `${monster.name} is out of range: ${distance} spaces away, ${heroCharacter.attackRange} allowed.`,
       )
       return
     }
@@ -516,7 +543,7 @@ function App() {
     setPlannedPath([])
     setCombatMessage(`${character.name} attacks ${monster.name}…`)
     clearAttackResult()
-    const attack = rollAttack(character)
+    const attack = rollAttack(heroCharacter)
 
     if (monster.position.x !== player.x) {
       setFacing(monster.position.x < player.x ? 'left' : 'right')
@@ -551,15 +578,29 @@ function App() {
         setHeroExperience(nextExperience)
 
         if (nextLevel > currentLevel) {
-          setHeroHealth(character.health)
+          const nextStats = getCharacterStats(character, nextLevel)
+          setHeroHealth(nextStats.health)
         }
 
-        const levelUpMessage = nextLevel > currentLevel
-          ? ` Level ${nextLevel} reached! Health restored.`
+        const levelUpBonuses = nextLevel > currentLevel
+          ? getLevelUpBonuses(character, currentLevel, nextLevel)
+          : []
+        const levelUpMessage = levelUpBonuses.length
+          ? ` Level ${nextLevel} reached! ${levelUpBonuses.join(', ')}. Health fully restored.`
           : ''
         const resultMessage = `${character.name} hits ${monster.name} for ${attack.damage} damage. ${monster.name} is slain. +${monster.experienceReward} EXP.${levelUpMessage}`
         setCombatMessage(null)
-        showAttackResult(true, resultMessage)
+        showAttackResult(
+          true,
+          resultMessage,
+          levelUpBonuses.length
+            ? {
+                title: 'Level Up!',
+                variant: 'level-up',
+                dismissible: true,
+              }
+            : {},
+        )
       } else {
         const resultMessage = `${character.name} hits ${monster.name} for ${attack.damage} damage.`
         setCombatMessage(null)
@@ -579,6 +620,8 @@ function App() {
     character,
     clearAttackResult,
     gameOver,
+    heroCharacter,
+    isLevelUpMessageOpen,
     isAttacking,
     isEnemyAttacking,
     isEnemyMoving,
@@ -592,6 +635,7 @@ function App() {
   const handleTileClick = (position, tile, monster) => {
     if (
       gameOver ||
+      isLevelUpMessageOpen ||
       isMoving ||
       isEnemyMoving ||
       isEnemyAttacking ||
@@ -617,7 +661,7 @@ function App() {
         const isWithinRange = isTargetInRange(
           player,
           monster.position,
-          character.attackRange,
+          heroCharacter.attackRange,
         )
         const hasClearShot = hasLineOfSight(
           dungeon.tiles,
@@ -627,7 +671,7 @@ function App() {
         setSelectedMonsterId(monster.instanceId)
         setCombatMessage(
           !isWithinRange
-            ? `${monster.name} selected at ${distance} spaces. Move within range ${character.attackRange} to attack.`
+            ? `${monster.name} selected at ${distance} spaces. Move within range ${heroCharacter.attackRange} to attack.`
             : hasClearShot
               ? `${monster.name} selected. Click it again to attack.`
               : `${monster.name} selected, but a wall blocks line of sight.`,
@@ -703,14 +747,12 @@ function App() {
     () => monsters.filter(({ isDead }) => !isDead).length,
     [monsters],
   )
-  const heroLevel = getLevelForExperience(heroExperience)
-  const heroStats = character
+  const heroStats = heroCharacter
     ? {
-        ...character,
+        ...heroCharacter,
         currentHealth: heroHealth,
         experience: heroExperience,
         gold: heroGold,
-        level: heroLevel,
         nextLevelExperience: experienceForLevel(heroLevel + 1),
         isDead: gameOver,
       }
@@ -829,8 +871,8 @@ function App() {
           </span>
           <span>Depth {depth}</span>
           <span>Turn {turn}</span>
-          <span className="moves-stat">Moves {movesRemaining} / {character.moveRange}</span>
-          <span className="range-stat">Range {character.attackRange}</span>
+          <span className="moves-stat">Moves {movesRemaining} / {heroCharacter.moveRange}</span>
+          <span className="range-stat">Range {heroCharacter.attackRange}</span>
           <span className={`attack-stat attack-stat--${attacksRemaining ? 'ready' : 'used'}`}>
             Attack {attacksRemaining ? 'Ready' : 'Used'}
           </span>
@@ -872,7 +914,7 @@ function App() {
                 ? getGridDistance(player, monster.position)
                 : null
               const monsterWithinRange = monster && !monster.isDead
-                ? isTargetInRange(player, monster.position, character.attackRange)
+                ? isTargetInRange(player, monster.position, heroCharacter.attackRange)
                 : false
               const monsterHasLineOfSight = monster && !monster.isDead
                 ? hasLineOfSight(dungeon.tiles, player, monster.position)
@@ -888,7 +930,7 @@ function App() {
                   className={`tile tile--${tile}${isWall ? ` tile--wall-variant-${wallVariant}${wallEdges.length ? ' tile--wall-boundary' : ''}` : ''}${treasure ? ' tile--treasure' : ''}${hasPlayer ? ' tile--player' : ''}${monster ? ` tile--monster${monster.isDead ? ' tile--monster-dead' : ` tile--monster-${canAttackMonster ? 'in-range' : monsterInRange ? 'attack-spent' : 'out-of-range'}`}` : ''}${isSelectedMonster ? ' tile--monster-selected' : ''}${isAttackTarget ? ' tile--attack-target' : ''}${isMonsterAttacking ? ' tile--monster-attacking' : ''}${isHeroHit && hasPlayer ? ' tile--hero-hit' : ''}${isSelected ? ' tile--selected' : ''}`}
                   key={`${x}-${y}`}
                   type="button"
-                  disabled={isWall || gameOver || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
+                  disabled={isWall || gameOver || isLevelUpMessageOpen || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
                   onClick={() => handleTileClick(position, tile, monster)}
                   aria-label={
                     isWall
@@ -959,13 +1001,22 @@ function App() {
           </div>
           {attackResult && (
             <div
-              className={`combat-result combat-result--${attackResult.variant}`}
+              className={`combat-result combat-result--${attackResult.variant}${attackResult.dismissible ? ' combat-result--dismissible' : ''}`}
               key={attackResult.id}
-              role="status"
+              role={attackResult.dismissible ? 'button' : 'status'}
+              tabIndex={attackResult.dismissible ? 0 : undefined}
               aria-live="assertive"
+              onClick={attackResult.dismissible ? clearAttackResult : undefined}
+              onKeyDown={attackResult.dismissible ? (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  clearAttackResult()
+                }
+              } : undefined}
             >
               <strong>{attackResult.title}</strong>
               <span>{attackResult.message}</span>
+              {attackResult.dismissible && <small>Click to continue</small>}
             </div>
           )}
           {gameOver && (
@@ -1015,7 +1066,7 @@ function App() {
           className="secondary-button turn-button"
           type="button"
           onClick={beginNewTurn}
-          disabled={gameOver || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
+          disabled={gameOver || isLevelUpMessageOpen || isMoving || isEnemyMoving || isEnemyAttacking || isAttacking}
         >
           New turn <kbd>Enter</kbd>
         </button>
